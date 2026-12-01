@@ -23,6 +23,11 @@ modules:
         - virt-install
         - edk2-ovmf
         - qemu
+        # Guarantees /etc/libvirt/qemu/networks/default.xml exists and
+        # provides the NAT DHCP server for the default network.
+        # (Without these a fresh image has no `default` net at all.)
+        - libvirt-daemon-config-network
+        - dnsmasq
         - git-delta
         - patch
         - incus

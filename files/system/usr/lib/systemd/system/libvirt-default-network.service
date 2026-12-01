@@ -1,0 +1,19 @@
+# Keep the default libvirt NAT network up. virtnetworkd itself is
+# socket-activated by the base libvirt preset; the default network ships
+# with autostart=yes but stays `inactive` when /var/lib/libvirt has the
+# wrong SELinux label (see tmpfiles.d/libvirt.conf). This one-shot unit
+# relabels on boot ordering safety and starts + re-marks autostart so
+# `virsh net-list` shows `default active` even on a fresh rebase.
+[Unit]
+Description=Ensure libvirt default NAT network is active
+After=virtnetworkd.socket
+Wants=virtnetworkd.socket
+ConditionPathExists=/etc/libvirt/qemu/networks/default.xml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'restorecon -R /var/lib/libvirt 2>/dev/null || true; virsh --connect qemu:///system net-start default 2>/dev/null || true; virsh --connect qemu:///system net-autostart default 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target
