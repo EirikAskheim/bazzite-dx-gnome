@@ -29,6 +29,7 @@ modules:
         - libvirt-daemon-config-network
         - dnsmasq
         - git-delta
+        - direnv
         - patch
         - incus
         - incus-client
