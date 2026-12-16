@@ -285,6 +285,21 @@ modules:
         dnf install -y /tmp/z13-control.rpm
         rm -f /tmp/z13-control.rpm
         echo "Z13 Control v${VERSION} installed."
+  # amdgpu_top (AMD GPU monitor: TUI + GUI, pinned GitHub RPM).
+  # Only needs glibc + libdrm, both already in the base image.
+  - type: script
+    snippets:
+      - |
+        set -euo pipefail
+        # Single version pin for amdgpu_top. Bump to update.
+        VERSION=0.11.5
+        echo "Installing amdgpu_top v${VERSION}..."
+        curl --fail --show-error --location \
+          "https://github.com/Umio-Yasuno/amdgpu_top/releases/download/v${VERSION}/amdgpu_top-${VERSION}-1.x86_64.rpm" \
+          -o /tmp/amdgpu_top.rpm
+        dnf install -y /tmp/amdgpu_top.rpm
+        rm -f /tmp/amdgpu_top.rpm
+        echo "amdgpu_top v${VERSION} installed."
   - type: dnf
     repos:
       copr:
