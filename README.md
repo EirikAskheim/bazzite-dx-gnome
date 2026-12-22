@@ -199,6 +199,17 @@ sudo bash -c 'set -a; . /etc/restic/env; set +a; exec restic restore latest --ta
 
 If build on Fedora Atomic, you can generate an offline ISO with the instructions available [here](https://blue-build.org/how-to/generate-iso/#_top). These ISOs cannot unfortunately be distributed on GitHub for free due to large sizes, so for public projects something else has to be used for hosting.
 
+## Gamescope clipboard sync
+
+The image builds Gamescope from source with the Wayland host-to-client clipboard
+sync patch from [ValveSoftware/gamescope PR #2062](https://github.com/ValveSoftware/gamescope/pull/2062),
+because the Terra-packaged `gamescope` in the Bazzite base image does not include
+it yet. The build replaces `/usr/bin/gamescope` (and the WSI layer) while keeping
+the base image's `/usr/share/gamescope` scripts and looks. Its build-only packages
+are installed and removed in the same build step, so only runtime libraries remain
+in the image. Once the fix is in the base image, drop the gamescope build module
+and its dependencies from `recipes/recipe.yml`.
+
 ## Verification
 
 These images are signed with [Sigstore](https://www.sigstore.dev/)'s [cosign](https://github.com/sigstore/cosign). You can verify the signature by downloading the `cosign.pub` file from this repo and running the following command:

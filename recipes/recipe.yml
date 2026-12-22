@@ -67,6 +67,8 @@ modules:
         - mingw32-gcc-c++
         - mingw64-binutils
         - python3-pip
+        # Runtime library for the source-built Gamescope's OpenVR support.
+        - openvr-api
   # The inherited Terra ROM Properties LocalSearch plugin crashes the extractor
   # on PE files (for example Wine DLLs). Keep GNOME LocalSearch itself.
   - type: dnf
@@ -300,6 +302,140 @@ modules:
         dnf install -y /tmp/amdgpu_top.rpm
         rm -f /tmp/amdgpu_top.rpm
         echo "amdgpu_top v${VERSION} installed."
+  # Gamescope built from source with Wayland host-to-client clipboard sync
+  # (ValveSoftware/gamescope PR #2062). The base image ships Terra's
+  # terra-gamescope, which does not include this yet. Installing the new
+  # build over /usr/bin/gamescope adds copy/paste in nested gamescope
+  # sessions while preserving Bazzite/Terra's /usr/share/gamescope data.
+  - type: script
+    snippets:
+      - |
+        set -euo pipefail
+        # Pin the PR head commit. Bump (or drop this module) once #2062 or an
+        # equivalent fix lands upstream and in the base image.
+        COMMIT=16dfc18b49150c99ec43a0144e32a9f8d8522399
+        # Build-only dependencies are removed after installation so they do
+        # not ship in the live image. libxcb-devel is omitted because the
+        # recipe's existing libX11-devel already pulls it in; removing it
+        # would force removal of libX11-devel. SDL2-devel is disabled because
+        # it needs mesa-libGLU-devel, which Bazzite excludes.
+        BUILD_DEPS=(
+          meson
+          ninja-build
+          glslang
+          wayland-devel
+          wayland-protocols-devel
+          libXcursor-devel
+          libXmu-devel
+          libXcomposite-devel
+          libXdamage-devel
+          libXext-devel
+          libXfixes-devel
+          libXrender-devel
+          libXres-devel
+          libXtst-devel
+          libXxf86vm-devel
+          libXi-devel
+          libdrm-devel
+          libinput-devel
+          libxkbcommon-devel
+          systemd-devel
+          libdisplay-info-devel
+          libliftoff-devel
+          vkroots-devel
+          libdecor-devel
+          libavif-devel
+          libcap-devel
+          libeis-devel
+          pipewire-devel
+          pixman-devel
+          luajit-devel
+          hwdata-devel
+          openvr-devel
+          xcb-util-wm-devel
+          libseat-devel
+        )
+        dnf install -y --setopt=install_weak_deps=False "${BUILD_DEPS[@]}"
+        TMPDIR="$(mktemp -d)"
+        trap 'rm -rf "${TMPDIR}"' EXIT
+        echo "Building gamescope with clipboard sync (${COMMIT})..."
+        git init -q "${TMPDIR}/src"
+        git -C "${TMPDIR}/src" remote add origin https://github.com/ValveSoftware/gamescope.git
+        git -C "${TMPDIR}/src" fetch --depth 1 origin refs/pull/2062/head
+        git -C "${TMPDIR}/src" checkout --detach FETCH_HEAD
+        # Only these submodules are needed; the rest use system packages.
+        git -C "${TMPDIR}/src" submodule update --init --depth 1 \
+          src/reshade thirdparty/SPIRV-Headers subprojects/wlroots
+        # Bazzite ships a versionlocked Terra Xwayland without a matching
+        # -devel package. wlroots only reads path/feature variables from
+        # xwayland.pc, so provide a minimal one for the installed version.
+        mkdir -p "${TMPDIR}/pkgconfig"
+        XWAYLAND_VERSION="$(rpm -q --qf '%{VERSION}' terra-xorg-x11-server-Xwayland 2>/dev/null \
+          || rpm -q --qf '%{VERSION}' xorg-x11-server-Xwayland)"
+        cat > "${TMPDIR}/pkgconfig/xwayland.pc" <<PC
+        prefix=/usr
+        exec_prefix=\${prefix}
+        xwayland=/usr/bin/Xwayland
+        have_glamor=true
+        have_glamor_api=true
+        have_eglstream=false
+        have_initfd=true
+        have_listenfd=true
+        have_verbose=true
+        have_terminate_delay=true
+        have_no_touch_pointer_emulation=true
+        have_force_xrandr_emulation=true
+        have_geometry=true
+        have_fullscreen=true
+        have_host_grab=true
+        have_decorate=true
+        have_enable_ei_portal=true
+        have_byteswappedclients=true
+        have_hidpi=true
+
+        Name: Xwayland
+        Description: X Server for Wayland
+        URL: https://gitlab.freedesktop.org/xorg/xserver/
+        Version: ${XWAYLAND_VERSION}
+        PC
+        export PKG_CONFIG_PATH="${TMPDIR}/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+        # Use the system libliftoff/vkroots/libdisplay-info packages.
+        sed -i '/^fallbacks = get_option/,/^endif$/d' "${TMPDIR}/src/meson.build"
+        # The PR's retab commit accidentally moved the closing list bracket
+        # into a comment; restore it so meson can parse the file.
+        sed -i "s|^ *'-fno-cxx-modules', # reshade error due to a struct named module\]|      '-fno-cxx-modules', # reshade error due to a struct named module\n    ],|" "${TMPDIR}/src/meson.build"
+        meson setup "${TMPDIR}/build" "${TMPDIR}/src" \
+          --prefix=/usr \
+          --libdir=lib64 \
+          --buildtype=release \
+          -Dwerror=false \
+          -Davif_screenshots=enabled \
+          -Ddrm_backend=enabled \
+          -Denable_gamescope=true \
+          -Denable_gamescope_wsi_layer=true \
+          -Denable_openvr_support=true \
+          -Denable_tests=false \
+          -Dbenchmark=disabled \
+          -Dforce_fallback_for=[] \
+          -Dinput_emulation=enabled \
+          -Dpipewire=enabled \
+          -Drt_cap=enabled \
+          -Dsdl2_backend=disabled
+        ninja -C "${TMPDIR}/build"
+        # meson install replaces /usr/share/gamescope/scripts and looks via
+        # default_extras_install.sh; keep Bazzite/Terra's copies instead.
+        if [ -d /usr/share/gamescope ]; then
+          cp -a /usr/share/gamescope "${TMPDIR}/gamescope-share"
+        fi
+        meson install -C "${TMPDIR}/build" --skip-subprojects
+        if [ -d "${TMPDIR}/gamescope-share" ]; then
+          rm -rf /usr/share/gamescope
+          mv "${TMPDIR}/gamescope-share" /usr/share/gamescope
+        fi
+        dnf remove -y "${BUILD_DEPS[@]}"
+        ldconfig
+        /usr/bin/gamescope --version
+        echo "Gamescope with clipboard sync (${COMMIT}) installed."
   - type: dnf
     repos:
       copr:
